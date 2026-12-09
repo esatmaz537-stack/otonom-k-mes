@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><title>Sel Korumalı Platform Simülasyonu</title>
+<meta name="claude:search" content="Sel korumalı, yükselen kümes platformunun ölçekli kesit simülasyonu. Su seviyesini kaydırıcıyla değiştirirsiniz; sensör alarmı, bariyer, gübre çukuru kapağı ve platform yükselmesi canlı çalışır. Broiler kümesi, sel tatbikatı, teknik animasyon.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#eef1f2;--fg:#17262b;--mut:#51636a;--card:#fff;--line:#cdd6d9;--ac:#0b6e8a;--bad:#c0392b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11191c;--fg:#e6eef0;--mut:#93a6ad;--card:#1a2528;--line:#2d3c41;--ac:#4cc3e3;--bad:#ff7b6b}}
+:root[data-theme="dark"]{--bg:#11191c;--fg:#e6eef0;--mut:#93a6ad;--card:#1a2528;--line:#2d3c41;--ac:#4cc3e3;--bad:#ff7b6b}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.w{max-width:980px;margin:0 auto;padding:16px}
+h1{font-size:1.35rem;margin:.2em 0 .1em;line-height:1.25}p{margin:.2em 0 .8em;color:var(--mut)}
+canvas{width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--line)}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.ctl label{flex:1 1 260px;display:flex;gap:10px;align-items:center}
+input[type=range]{flex:1;accent-color:var(--ac)}
+button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button.p{background:var(--ac);color:#fff;border-color:var(--ac)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.g div{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.g b{display:block;font-size:1.05rem}.g span{font-size:.8rem;color:var(--mut)}
+.bad{color:var(--bad)}#msg{margin:12px 0;padding:10px 12px;border-left:4px solid var(--ac);background:var(--card)}
+details{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 12px}
+li{margin:2px 0}
+</style></head><body><div class="w">
+<h1>Sel korumalı yükselen platform: kümes kesiti</h1>
+<p>Ölçekli enine kesit: 12 m genişliğinde kümes, iki platform ve ortada gübre çukuru. Su seviyesini değiştirin ya da sel senaryosunu oynatın.</p>
+<canvas id="c" width="900" height="470" aria-label="Kümes enine kesit simülasyonu"></canvas>
+<div class="ctl">
+<label>Su seviyesi <input id="r" type="range" min="0" max="220" value="0"><b id="rv" style="min-width:64px;text-align:right">0 cm</b></label>
+<button class="p" id="play">Sel senaryosunu oynat</button><button id="rst">Sıfırla</button><button id="off">Sistemi kapat (karşılaştır)</button>
+</div>
+<div id="msg"></div><div class="g" id="s"></div>
+<details><summary>Kabul edilen ölçüler ve çalışma mantığı</summary><ul>
+<li>Kümes: 12 m × 100 m, yan duvar 3,5 m (kesitte yalnızca genişlik görünür).</li>
+<li>İki platform: her biri 5,0 m × 100 m, ortada 1,2 m koridor ve gübre çukuru.</li>
+<li>Yoğunluk: 16 kuş/m² (yaklaşık 33 kg/m²), toplam 16.000 kuş.</li>
+<li>Platform normal kotu 50 cm, azami kot 200 cm, su ile taban arasında en az 60 cm pay.</li>
+<li>Sensör eşiği 10 cm: alarm çalar, çukur kapağı kapanır, ikinci katman bariyer yükselir, platform suyun 60 cm üstüne çıkar.</li>
+<li>Slat taban: 18×25 mm açıklık, 10–12 mm çubuk kalınlığı (görselinizden).</li>
+<li>Animasyon hızlandırılmıştır; gerçek sel yükselmesi çok daha yavaştır. Ölçüleriniz farklıysa söyleyin, güncelleyeyim.</li></ul></details>
+</div>
+<script>
+const W=900,H=470,cv=document.getElementById('c'),x=cv.getContext('2d');
+const S=60,HW=12,OX=(W-HW*S)/2,GY=400,WALL=3.5,BASE=.5,MAXH=2,FREE=.6,TH=.1,BIRDS=16000;
+const X=m=>OX+m*S,Y=m=>GY-m*S,cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+const f=(v,d=0)=>v.toLocaleString('tr-TR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const st={water:0,target:0,lift:BASE,barrier:0,cover:0,alarm:false,off:false,timer:null};
+const P=[[.4,5.4],[6.6,11.6]],birds=[];
+P.forEach(([a,b],pi)=>{for(let i=0;i<24;i++)birds.push({x:a+.35+i*(b-a-.7)/23+(i%2?.05:-.05),r:i%3,p:Math.random()*6,pi})});
+const $=id=>document.getElementById(id),R=$('r');
+function plat(ts,a,b,pi){
+ const dy=Y(st.lift),exp=st.water>st.lift;
+ [a+.3,(a+b)/2,b-.3].forEach(px=>{x.fillStyle='#6f7a80';x.fillRect(X(px)-6,Y(BASE),12,BASE*S);
+  if(st.lift>BASE+.005){x.fillStyle='#b9c2c6';x.fillRect(X(px)-4,dy,8,(st.lift-BASE)*S+1)}});
+ const by=dy+6,len=(b-a)*S;x.fillStyle='#2b2f31';x.fillRect(X(a),by,len,6);
+ x.fillStyle='#8a6a3a';const dir=pi?-1:1;
+ for(let i=0;i<22;i++){let p=((i*37+dir*ts/35)%len+len)%len;x.fillRect(X(a)+p,by-3,9,3)}
+ x.fillStyle='#a4adb1';x.fillRect(X(a),dy,len,4);
+ x.strokeStyle='#4a5357';x.setLineDash([3,3]);x.beginPath();x.moveTo(X(a),dy+2);x.lineTo(X(b),dy+2);x.stroke();x.setLineDash([]);
+ x.strokeStyle='#5f8fa6';x.beginPath();x.moveTo(X(a),dy-.4*S);x.lineTo(X(b),dy-.4*S);x.stroke();
+ [a+1.2,a+3.8].forEach(fx=>{x.strokeStyle='#777';x.beginPath();x.moveTo(X(fx),dy-1.3*S);x.lineTo(X(fx),dy-.2*S);x.stroke();x.fillStyle='#c62d2d';x.fillRect(X(fx)-10,dy-.2*S,20,.2*S)});
+ [a+.9,a+2.5,a+4.1].forEach(dx=>{x.fillStyle='#c62d2d';x.beginPath();x.arc(X(dx),dy-.36*S,3,0,7);x.fill()});
+ birds.filter(o=>o.pi===pi).forEach(o=>{const bx=X(o.x),bb=Math.abs(Math.sin(ts/500+o.p))*2,byy=dy-.15*S-bb-o.r*2;
+  x.fillStyle=exp?'#cdb98a':'#fff';x.strokeStyle='#8a8a8a';x.beginPath();x.ellipse(bx,byy,.16*S,.13*S,0,0,7);x.fill();x.stroke();
+  x.fillStyle='#d33';x.beginPath();x.arc(bx+.09*S,byy-.13*S,2.5,0,7);x.fill()});
+ [a,b].forEach(ex=>{x.fillStyle='#6f7a80';x.fillRect(X(ex)-2,dy-.6*S,4,.6*S);x.strokeStyle='#444';
+  for(let k=0;k<=5;k++){x.beginPath();x.moveTo(X(ex)-6,dy-k*.12*S);x.lineTo(X(ex)+6,dy-k*.12*S);x.stroke()}
+  if(st.barrier>.02){const h=.5*S*st.barrier,px=ex===a?X(a)-10:X(b)+4;x.fillStyle='#e07a1f';x.fillRect(px,dy-h,6,h+4)}});
+}
+function draw(ts){
+ x.clearRect(0,0,W,H);x.fillStyle='#dde3e4';x.fillRect(0,0,W,GY);
+ x.fillStyle='#c9d0cd';x.fillRect(X(0),Y(WALL),HW*S,WALL*S);
+ x.fillStyle='#8f989a';x.beginPath();x.moveTo(X(-.3),Y(WALL));x.lineTo(X(6),Y(4.8));x.lineTo(X(12.3),Y(WALL));x.lineTo(X(12),Y(WALL));x.lineTo(X(6),Y(4.6));x.lineTo(X(0),Y(WALL));x.fill();
+ x.fillStyle='#6d7679';x.fillRect(X(-.2),Y(WALL),.2*S,WALL*S);x.fillRect(X(HW),Y(WALL),.2*S,WALL*S);
+ x.fillStyle='#8c8b82';x.fillRect(0,GY,W,H-GY);
+ x.fillStyle='#3d3024';x.fillRect(X(5.4),GY,1.2*S,.6*S);
+ if(st.cover<.6){x.fillStyle='#8a6a3a';for(let i=0;i<8;i++)x.fillRect(X(5.5)+((i*13+ts/25)%64),GY+((i*9+ts/30)%30)+4,4,4)}
+ x.fillStyle='#c9a227';const cw=.6*S*st.cover;x.fillRect(X(5.4),GY-4,cw,5);x.fillRect(X(6.6)-cw,GY-4,cw,5);
+ plat(ts,...P[0],0);plat(ts,...P[1],1);
+ x.fillStyle='#e8c200';x.fillRect(X(.15),GY-10,9,10);
+ x.fillStyle='#333';x.fillRect(X(6)-7,Y(3.5),14,9);x.strokeStyle='rgba(60,60,60,.45)';x.setLineDash([3,4]);x.beginPath();x.moveTo(X(6),Y(3.5)+9);x.lineTo(X(6),Y(Math.max(st.water,0)));x.stroke();x.setLineDash([]);
+ const on=st.alarm&&Math.floor(ts/300)%2;x.save();x.shadowColor='#f33';x.shadowBlur=on?24:0;x.fillStyle=on?'#ff3b30':'#5a1a17';x.beginPath();x.arc(X(.45),Y(3),9,0,7);x.fill();x.restore();
+ if(st.water>.005){x.save();x.beginPath();x.rect(X(0),0,HW*S,GY);x.clip();x.beginPath();x.moveTo(X(0),GY);
+  for(let p=0;p<=HW*S;p+=10)x.lineTo(X(0)+p,Y(st.water)+Math.sin(p/40+ts/400)*2);
+  x.lineTo(X(HW),GY);x.closePath();x.fillStyle='rgba(122,92,52,.62)';x.fill();x.restore()}
+ x.fillStyle='#2c3a3d';x.font='11px system-ui';x.textAlign='right';x.strokeStyle='#2c3a3d';
+ for(let m=0;m<=4.5;m+=.5){x.beginPath();x.moveTo(60,Y(m));x.lineTo(68,Y(m));x.stroke();x.fillText(f(m,1)+' m',54,Y(m)+4)}
+ x.textAlign='center';x.fillStyle='#1c1c1c';
+ x.fillText('Platform 1: 5,0 m',X(2.9),GY+.6*S+18);x.fillText('Koridor 1,2 m',X(6),GY+.6*S+18);x.fillText('Platform 2: 5,0 m',X(9.1),GY+.6*S+18);
+ x.textAlign='left';x.fillStyle='#17262b';x.fillText('Ultrasonik sensör',X(6)+12,Y(3.5)+8);x.fillText('Şamandıra (eşik 10 cm)',X(.15)+14,GY-2);
+ if(st.alarm){x.fillStyle=on?'#ff3b30':'#9a2a22';x.font='bold 14px system-ui';x.fillText('SEL ALARMI',X(.7),Y(3));x.font='11px system-ui'}
+}
+let last=0;
+function frame(ts){
+ const dt=Math.min(.05,(ts-last)/1000||0);last=ts;
+ if(!st.off){if(!st.alarm&&st.water>=TH)st.alarm=true;if(st.alarm&&st.water<.05)st.alarm=false}else st.alarm=false;
+ st.water+=cl(st.target-st.water,-.1*dt,.1*dt);
+ const tl=st.alarm?cl(st.water+FREE,BASE,MAXH):BASE;
+ st.lift+=cl(tl-st.lift,-.15*dt,.15*dt);
+ st.barrier+=cl((st.alarm?1:0)-st.barrier,-.8*dt,.8*dt);
+ st.cover+=cl((st.alarm?1:0)-st.cover,-1.5*dt,1.5*dt);
+ if(document.activeElement!==R){R.value=Math.round(st.water*100)}
+ $('rv').textContent=f(st.water*100)+' cm';
+ draw(ts);
+ const gap=(st.lift-st.water)*100,ex=st.water>st.lift;
+ $('s').innerHTML=[['Su seviyesi',f(st.water*100)+' cm'],['Platform kotu',f(st.lift*100)+' cm'],
+ ['Su ile taban arası','<span class="'+(gap<0?'bad':'')+'" style="font-size:inherit;color:inherit">'+f(gap)+' cm</span>'],
+ ['Sensör alarmı',st.alarm?'AKTİF':'Pasif'],['Gübre çukuru kapağı',st.cover>.98?'Kapalı':st.cover<.02?'Açık':'Kapanıyor'],
+ ['İkinci katman bariyer',st.barrier>.98?'Yükseldi':st.barrier<.02?'İndi':'Hareket ediyor'],
+ ['Suya maruz kuş','<span class="'+(ex?'bad':'')+'" style="font-size:inherit;color:inherit">'+(ex?f(BIRDS):'0')+'</span>']].map(a=>'<div><span>'+a[0]+'</span><b>'+a[1]+'</b></div>').join('');
+ $('msg').textContent=st.off?'Sistem kapalı: platform 50 cm kotunda sabit, alarm ve bariyer devre dışı.':
+  (st.water+FREE>MAXH+.001?'Su seviyesi azami platform kotunu ve 60 cm payı aşıyor: kuşların tahliyesi gerekir.':
+  st.alarm?'Alarm aktif: platform suyun 60 cm üstünde tutuluyor, gübre çukuru kapalı.':'Normal çalışma: platform 50 cm kotunda, su yok.');
+ requestAnimationFrame(frame);
+}
+R.oninput=()=>{clearTimeout(st.timer);st.target=R.value/100};
+$('play').onclick=()=>{clearTimeout(st.timer);st.target=1.4;st.timer=setTimeout(()=>st.target=0,26000)};
+$('rst').onclick=()=>{clearTimeout(st.timer);st.target=0};
+$('off').onclick=e=>{st.off=!st.off;e.target.textContent=st.off?'Sistemi aç':'Sistemi kapat (karşılaştır)'};
+requestAnimationFrame(frame);
+</script></body></html>
